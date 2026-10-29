@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Version:      1.1
-# Date:         2026-10-26
+# Version:      1.2
+# Date:         2026-10-29
 # Test Run:
 # Developper:   Nenad(a)dragic(.)com
 
@@ -21,6 +21,7 @@ API="${ELO_API:-https://api.eloverblik.dk/customerapi/api}"
 TOKEN_FILE="${ELO_TOKEN_FILE:-$HOME/.eloverblik_token}"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/eloverblik"
 ACCESS_CACHE="$CACHE_DIR/access_token"
+TIMEOUT="${ELO_TIMEOUT:-120}"   # sekunder pr. kald
 export TZ="${TZ:-Europe/Copenhagen}"
 
 usage() {
@@ -62,16 +63,20 @@ done
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-# api METODE STI TOKEN [BODY] -> svar-body på stdout. Prøver igen ved 429/503.
+# api METODE STI TOKEN [BODY] -> svar-body på stdout. Prøver op til 3 gange
+# med 30 s pause ved timeout/intet svar og ved HTTP 429/503.
 api() {
   local method=$1 path=$2 token=$3 body=${4-} code attempt
   local -a data=()
   [[ -n $body ]] && data=(--data "$body")
   for attempt in 1 2 3; do
+    # Slet forrige svar: curl overskriver ikke filen, hvis der intet kommer,
+    # og så ville en fejlbesked vise et gammelt svar (fx målepunktets stamdata).
+    rm -f "$WORK/resp"
     code=$(printf 'Authorization: Bearer %s\n' "$token" |
       curl -sS -X "$method" -H @- \
         -H 'Accept: application/json' -H 'Content-Type: application/json' \
-        "${data[@]}" --max-time 120 \
+        "${data[@]}" --max-time "$TIMEOUT" \
         -o "$WORK/resp" -w '%{http_code}' "$API$path") || code=000
     case $code in
       200) cat "$WORK/resp"; return 0 ;;
@@ -79,9 +84,13 @@ api() {
         rm -f "$ACCESS_CACHE"
         echo "HTTP 401 fra $path: token afvist (cachet access-token slettet - kør igen)" >&2
         return 1 ;;
-      429|503)
-        echo "HTTP $code (Eloverblik er travl) - venter 30 s, forsøg $attempt/3" >&2
-        sleep 30 ;;
+      000|429|503)
+        if [[ $code == 000 ]]; then
+          echo "Intet svar fra Eloverblik ($path), forsøg $attempt/3" >&2
+        else
+          echo "HTTP $code (Eloverblik er travl), forsøg $attempt/3" >&2
+        fi
+        if (( attempt < 3 )); then sleep 30; fi ;;
       *)
         echo "HTTP $code fra $path: $(head -c 500 "$WORK/resp" 2>/dev/null)" >&2
         return 1 ;;
