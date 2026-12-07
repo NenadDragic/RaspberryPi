@@ -1,5 +1,9 @@
 # RaspberryPi
 
+> **Archived (December 2026).** This repo is no longer maintained. Everything here moved to the
+> [Devices](https://github.com/NenadDragic/Devices) repo under [`RaspberryPi/`](https://github.com/NenadDragic/Devices/tree/main/RaspberryPi),
+> and all Pis now run their code from there. The content below is kept as it was.
+
 My small projects running on Raspberry Pi's.
 
 ---
